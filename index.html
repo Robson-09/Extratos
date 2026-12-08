@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de Extratos 2026 — Painel</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f6f7f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --ink-3: #8a8a8a;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
+    --rec: #0aac23;   /* Recebido  (status: good) */
+    --sm:  #257de0;   /* S/M       (resolvido, sem movimento) */
+    --sol: #fbb315;   /* Solicitado (status: warning / pendente) */
+    --na:  #d5d5d5;   /* N/A */
+    --on-sol: #0b0b0b; --on-fill: #ffffff;
+    --accent: #1757ac;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #7a7a7a;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+      --rec: #0aac23; --sm: #338ced; --sol: #fbb315; --na: #4a4a4a; --accent: #84b9f3;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
+  .sub { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .live { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 0 0 rgba(10,172,35,.5); animation: pulse 2s infinite; }
+  .dot.off { background: var(--ink-3); animation: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(10,172,35,.45) } 70% { box-shadow: 0 0 0 8px rgba(10,172,35,0) } 100% { box-shadow: 0 0 0 0 rgba(10,172,35,0) } }
+  .flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { from { background: rgba(10,172,35,.18) } to { background: transparent } }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 18px; }
+  .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  select, input[type=search] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+         border-radius: 8px; padding: 7px 10px; min-width: 170px; }
+  input[type=search] { min-width: 260px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card .hint { color: var(--ink-2); font-size: 12px; margin: 0 0 12px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { padding: 14px 16px; }
+  .kpi .lbl { color: var(--ink-2); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .kpi .val { font-size: 28px; font-weight: 650; margin-top: 4px; letter-spacing: -.02em; }
+  .kpi .foot { color: var(--ink-2); font-size: 12px; }
+  .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+
+  .grid2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin-bottom: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* gráfico mês a mês */
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
+  .chart .tick { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chart .gl { stroke: var(--grid); stroke-width: 1; }
+  .chart .base { stroke: var(--axis); stroke-width: 1; }
+  .chart .pct { fill: var(--ink-2); font-size: 11px; text-anchor: middle; }
+  .chart .hit { fill: transparent; cursor: default; }
+  .chart .hit:hover { fill: var(--wash); }
+  .tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+         box-shadow: 0 6px 24px rgba(0,0,0,.14); border-radius: 8px; padding: 8px 10px; font-size: 12px; z-index: 10; display: none; min-width: 150px; }
+  .tip b { display: block; margin-bottom: 4px; }
+  .tip .row { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+  .tip .row span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+
+  /* tabelas */
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; font-size: 12px; color: var(--ink-2); padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--grid); }
+  td.n, th.n { text-align: right; }
+  tr.total td { font-weight: 650; border-bottom: none; }
+  .bar { position: relative; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; min-width: 60px; }
+  .bar i { position: absolute; inset: 0 auto 0 0; background: var(--rec); border-radius: 4px; }
+  .pctcell { display: flex; align-items: center; gap: 8px; }
+  .pctcell .bar { flex: 1; }
+  .pctcell span { width: 42px; text-align: right; }
+
+  /* matriz de empresas */
+  .tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .chip[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  .scroll { overflow: auto; max-height: 640px; border-radius: 8px; }
+  .mx th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+  .mx td { padding: 5px 6px; vertical-align: middle; }
+  .mx td.emp { min-width: 260px; max-width: 380px; }
+  .mx .nm { font-weight: 550; }
+  .mx .meta { color: var(--ink-2); font-size: 12px; }
+  .mx .obs { color: var(--ink-2); font-size: 12px; font-style: italic; }
+  .reg { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--wash); color: var(--ink-2); margin-right: 6px; }
+  .st { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 22px; border-radius: 4px; font-size: 11px; font-weight: 650; }
+  .st.rec { background: var(--rec); color: var(--on-fill); }
+  .st.sm  { background: var(--sm);  color: var(--on-fill); }
+  .st.sol { background: var(--sol); color: var(--on-sol); }
+  .st.na  { background: var(--na);  color: var(--ink-2); }
+  .st.vz  { background: transparent; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--grid); }
+  .st.out { background: var(--wash); color: var(--ink-2); }
+  .empty { color: var(--ink-2); padding: 24px; text-align: center; }
+  footer { color: var(--ink-2); font-size: 12px; margin-top: 18px; }
+  .err { background: #fde8e8; color: #8a1c1c; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: none; }
+
+  @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(3, minmax(0,1fr)); } .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 560px)  { .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); } input[type=search] { min-width: 0; width: 100%; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Controle de Extratos 2026</h1>
+      <div class="sub">Lucro Real, Lucro Presumido e Simples Nacional · % resolvido = (Recebido + S/M) ÷ (Recebido + S/M + Solicitado)</div>
+    </div>
+    <div class="live" id="live"><span class="dot off" id="dot"></span><span id="liveTxt">Carregando…</span></div>
+  </header>
+
+  <div class="err" id="err"></div>
+
+  <div class="filters">
+    <label>Responsável<select id="fResp"></select></label>
+    <label>Regime<select id="fReg"></select></label>
+  </div>
+
+  <section class="kpis" id="kpis"></section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Situação mês a mês</h2>
+      <p class="hint">Quantidade de extratos por status em cada mês; o número acima da barra é o % resolvido.</p>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--rec)"></i>Recebido</span>
+        <span><i class="sw" style="background:var(--sm)"></i>S/M (sem movimento)</span>
+        <span><i class="sw" style="background:var(--sol)"></i>Solicitado (pendente)</span>
+      </div>
+      <div class="chart" id="chart"></div>
+    </section>
+    <section class="card">
+      <h2>Por regime</h2>
+      <p class="hint">Empresas na planilha e andamento dos extratos.</p>
+      <div id="tReg"></div>
+      <h2 style="margin-top:18px">Por responsável</h2>
+      <p class="hint">Todas as empresas, conforme o regime escolhido.</p>
+      <div id="tResp"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="tools">
+      <div>
+        <h2>Empresas × meses</h2>
+        <p class="hint" style="margin:0">Passe o mouse sobre um quadrado para ver o status completo.</p>
+      </div>
+      <input type="search" id="q" placeholder="Buscar empresa, apelido, CNPJ ou cliente…">
+    </div>
+    <div class="tools">
+      <div class="chips" id="chips"></div>
+      <div class="legend" style="margin:0">
+        <span><i class="st rec" style="width:28px;height:16px">R</i>Recebido</span>
+        <span><i class="st sm" style="width:28px;height:16px">S/M</i>Sem movimento</span>
+        <span><i class="st sol" style="width:28px;height:16px">SOL</i>Solicitado</span>
+        <span><i class="st na" style="width:28px;height:16px">N/A</i>Não se aplica</span>
+      </div>
+    </div>
+    <div class="scroll"><table class="mx" id="mx"></table></div>
+    <div class="meta" id="mxCount" style="margin-top:8px;color:var(--ink-2);font-size:12px"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+const REG_NOME = { LR: 'Lucro Real', LP: 'Lucro Presumido', SN: 'Simples Nacional' };
+const RESP_FIXOS = ['Robson','Agatha','Carol','Vitor'];
+const SEM_RESP = '(sem responsável)';
+const POLL_MS = 60000;
+
+let DATA = null, lastStamp = null;
+const state = { resp: 'Todos', reg: 'Todos', q: '', chip: 'todas' };
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('pt-BR');
+const pct = v => isFinite(v) ? Math.round(v * 100) + '%' : '—';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function norm(s) { return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+function stKey(v) {
+  const t = norm(v).replace(/\s/g,'');
+  if (!t) return 'vz';
+  if (t.startsWith('receb')) return 'rec';
+  if (t === 's/m' || t === 'sm' || t.startsWith('semmov')) return 'sm';
+  if (t.startsWith('solic')) return 'sol';
+  if (t === 'n/a' || t === 'na') return 'na';
+  return 'out';
+}
+function respOf(e) { return e.responsavel || SEM_RESP; }
+
+function counts(list) {
+  const c = { emp: list.length, acomp: 0, rec: 0, sm: 0, sol: 0 };
+  for (const e of list) {
+    if (e.meses.some(m => m)) c.acomp++;
+    for (const m of e.meses) { const k = stKey(m); if (k in c) c[k]++; }
+  }
+  c.res = (c.rec + c.sm) / (c.rec + c.sm + c.sol);
+  return c;
+}
+
+function filtered(opts = {}) {
+  return DATA.empresas.filter(e =>
+    (opts.ignoreResp || state.resp === 'Todos' || respOf(e) === state.resp) &&
+    (state.reg === 'Todos' || e.regime === state.reg));
+}
+
+function fillSelect(sel, values, current) {
+  sel.innerHTML = values.map(v => `<option value="${esc(v.value)}">${esc(v.label)}</option>`).join('');
+  sel.value = values.some(v => v.value === current) ? current : values[0].value;
+}
+
+function renderFilters() {
+  const resps = [...new Set([...RESP_FIXOS, ...DATA.empresas.map(e => e.responsavel).filter(Boolean)])];
+  fillSelect($('fResp'), [{value:'Todos',label:'Todos'}, ...resps.map(r => ({value:r,label:r})), {value:SEM_RESP,label:SEM_RESP}], state.resp);
+  fillSelect($('fReg'), [{value:'Todos',label:'Todos'}, ...Object.keys(REG_NOME).map(k => ({value:k,label:REG_NOME[k]}))], state.reg);
+  state.resp = $('fResp').value; state.reg = $('fReg').value;
+}
+
+function renderKpis() {
+  const c = counts(filtered());
+  const tile = (lbl, val, foot, sw) => `<div class="card kpi"><div class="lbl">${sw ? `<i class="sw" style="background:var(${sw})"></i>` : ''}${lbl}</div><div class="val">${val}</div><div class="foot">${foot}</div></div>`;
+  $('kpis').innerHTML =
+    tile('Empresas na planilha', fmt(c.emp), 'linhas com nome de empresa') +
+    tile('Acompanhadas', fmt(c.acomp), 'com algum mês preenchido') +
+    tile('Recebidos', fmt(c.rec), 'extratos recebidos', '--rec') +
+    tile('Sem movimento', fmt(c.sm), 'marcados S/M', '--sm') +
+    tile('Solicitados', fmt(c.sol), 'aguardando o cliente', '--sol') +
+    tile('% resolvido', pct(c.res), `${fmt(c.rec + c.sm)} de ${fmt(c.rec + c.sm + c.sol)}`);
+}
+
+function renderChart() {
+  const list = filtered();
+  const rows = MESES.map((m, i) => {
+    const r = { m, rec: 0, sm: 0, sol: 0 };
+    for (const e of list) { const k = stKey(e.meses[i]); if (k in r) r[k]++; }
+    r.tot = r.rec + r.sm + r.sol; return r;
+  });
+  const max = Math.max(1, ...rows.map(r => r.tot));
+  const step = niceStep(max), top = Math.ceil(max / step) * step;
+  const W = Math.max(320, $('chart').clientWidth || 720), H = 260, L = 34, R = 6, T = 18, B = 24;
+  const pw = (W - L - R) / 12, bw = Math.min(34, pw * 0.58);
+  const y = v => T + (H - T - B) * (1 - v / top);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Extratos por status, mês a mês">`;
+  for (let v = 0; v <= top; v += step) s += `<line class="${v ? 'gl' : 'base'}" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  rows.forEach((r, i) => {
+    const cx = L + pw * i + pw / 2, x = cx - bw / 2;
+    let acc = 0; const segs = [['rec','--rec'],['sm','--sm'],['sol','--sol']].filter(([k]) => r[k] > 0);
+    segs.forEach(([k, col], j) => {
+      const y0 = y(acc), y1 = y(acc + r[k]); acc += r[k];
+      const h = Math.max(0, y0 - y1 - (j < segs.length - 1 ? 2 : 0)); // 2px de respiro entre segmentos
+      const isTop = j === segs.length - 1;
+      s += isTop ? roundTop(x, y1, bw, h, 4, col) : `<rect x="${x}" y="${y0 - h}" width="${bw}" height="${h}" fill="var(${col})"/>`;
+    });
+    if (r.tot) s += `<text class="pct" x="${cx}" y="${y(r.tot) - 5}">${pct((r.rec + r.sm) / r.tot)}</text>`;
+    s += `<text class="tick" x="${cx}" y="${H - 6}" text-anchor="middle">${r.m}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${L + pw * i}" y="${T - 14}" width="${pw}" height="${H - T - B + 14}"/>`;
+  });
+  s += '</svg>';
+  $('chart').innerHTML = s;
+  $('chart').querySelectorAll('.hit').forEach(el => {
+    el.addEventListener('mousemove', ev => {
+      const r = rows[+el.dataset.i];
+      showTip(ev, `<b>${r.m}/2026</b>` +
+        [['Recebido','--rec',r.rec],['S/M','--sm',r.sm],['Solicitado','--sol',r.sol]].map(([l,c,v]) =>
+          `<div class="row"><span><i class="sw" style="background:var(${c})"></i>${l}</span><span>${v}</span></div>`).join('') +
+        `<div class="row" style="margin-top:4px"><span>% resolvido</span><b style="margin:0">${r.tot ? pct((r.rec + r.sm) / r.tot) : '—'}</b></div>`);
+    });
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+function roundTop(x, y, w, h, r, col) {
+  r = Math.min(r, h, w / 2);
+  return `<path fill="var(${col})" d="M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z"/>`;
+}
+function niceStep(max) { const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))); return [1,2,5,10].map(m => m * p).find(v => v >= raw); }
+
+function pctCell(v) { const w = isFinite(v) ? Math.round(v * 100) : 0; return `<div class="pctcell"><div class="bar"><i style="width:${w}%"></i></div><span>${pct(v)}</span></div>`; }
+
+function renderTables() {
+  // Por regime (respeita filtro de responsável)
+  const base = DATA.empresas.filter(e => state.resp === 'Todos' || respOf(e) === state.resp);
+  let h = '<table><tr><th>Regime</th><th class="n">Empresas</th><th class="n">Acomp.</th><th class="n">Receb.</th><th class="n">S/M</th><th class="n">Solic.</th><th>% resolvido</th></tr>';
+  for (const k of Object.keys(REG_NOME)) {
+    const c = counts(base.filter(e => e.regime === k));
+    h += `<tr><td>${REG_NOME[k]}</td><td class="n">${c.emp}</td><td class="n">${c.acomp}</td><td class="n">${c.rec}</td><td class="n">${c.sm}</td><td class="n">${c.sol}</td><td>${pctCell(c.res)}</td></tr>`;
+  }
+  const t = counts(base);
+  h += `<tr class="total"><td>Total</td><td class="n">${t.emp}</td><td class="n">${t.acomp}</td><td class="n">${t.rec}</td><td class="n">${t.sm}</td><td class="n">${t.sol}</td><td>${pctCell(t.res)}</td></tr></table>`;
+  $('tReg').innerHTML = h;
+
+  // Por responsável (respeita filtro de regime)
+  const list = filtered({ ignoreResp: true });
+  const resps = [...new Set([...RESP_FIXOS, ...list.map(e => e.responsavel).filter(Boolean)]), SEM_RESP];
+  h = '<table><tr><th>Responsável</th><th class="n">Empresas</th><th class="n">Receb.</th><th class="n">S/M</th><th class="n">Solic.</th><th>% resolvido</th></tr>';
+  for (const r of resps) {
+    const c = counts(list.filter(e => respOf(e) === r));
+    if (!c.emp && !RESP_FIXOS.includes(r)) continue;
+    h += `<tr><td>${esc(r)}</td><td class="n">${c.emp}</td><td class="n">${c.rec}</td><td class="n">${c.sm}</td><td class="n">${c.sol}</td><td>${pctCell(c.res)}</td></tr>`;
+  }
+  $('tResp').innerHTML = h + '</table>';
+}
+
+const CHIPS = [
+  ['todas', 'Todas'], ['pendentes', 'Com pendência'], ['acomp', 'Acompanhadas'], ['vazias', 'Sem nenhum mês preenchido']
+];
+function renderChips() {
+  $('chips').innerHTML = CHIPS.map(([k, l]) => `<button class="chip" data-k="${k}" aria-pressed="${state.chip === k}">${l}</button>`).join('');
+  $('chips').querySelectorAll('.chip').forEach(b => b.onclick = () => { state.chip = b.dataset.k; renderChips(); renderMatrix(); });
+}
+
+function renderMatrix() {
+  const q = norm(state.q);
+  let list = filtered().filter(e => !q || norm([e.empresa, e.apelido, e.cnpj, e.cliente, e.responsavel, e.obs].join(' ')).includes(q));
+  if (state.chip === 'pendentes') list = list.filter(e => e.meses.some(m => stKey(m) === 'sol'));
+  if (state.chip === 'acomp') list = list.filter(e => e.meses.some(m => m));
+  if (state.chip === 'vazias') list = list.filter(e => !e.meses.some(m => m));
+  const pend = e => e.meses.filter(m => stKey(m) === 'sol').length;
+  list = list.slice().sort((a, b) => pend(b) - pend(a) || a.empresa.localeCompare(b.empresa, 'pt-BR'));
+
+  const LBL = { rec: 'R', sm: 'S/M', sol: 'SOL', na: 'N/A', vz: '', out: '' };
+  let h = `<tr><th>Empresa</th><th>Resp.</th>${MESES.map(m => `<th style="text-align:center">${m}</th>`).join('')}</tr>`;
+  for (const e of list) {
+    const meta = [e.apelido, e.cnpj, e.cliente && 'Cliente: ' + e.cliente, e.contato].filter(Boolean).map(esc).join(' · ');
+    h += `<tr><td class="emp"><div class="nm"><span class="reg">${e.regime}</span>${esc(e.empresa)}</div><div class="meta">${meta}</div>${e.obs ? `<div class="obs">${esc(e.obs)}</div>` : ''}</td><td>${esc(e.responsavel || '—')}</td>`;
+    e.meses.forEach((m, i) => {
+      const k = stKey(m), lab = k === 'out' ? esc(m).slice(0, 4) : LBL[k];
+      h += `<td style="text-align:center"><span class="st ${k}" title="${esc(MESES[i])}: ${esc(m || 'não preenchido')}">${lab}</span></td>`;
+    });
+    h += '</tr>';
+  }
+  if (!list.length) h += `<tr><td colspan="14" class="empty">Nenhuma empresa encontrada com esses filtros.</td></tr>`;
+  $('mx').innerHTML = h;
+  $('mxCount').textContent = `${fmt(list.length)} empresa(s) listada(s) — com pendência aparecem primeiro.`;
+}
+
+function renderAll() { renderKpis(); renderChart(); renderTables(); renderMatrix(); }
+
+function showTip(ev, html) { const t = $('tip'); t.innerHTML = html; t.style.display = 'block';
+  const x = Math.min(ev.clientX + 14, innerWidth - t.offsetWidth - 8), y = Math.min(ev.clientY + 14, innerHeight - t.offsetHeight - 8);
+  t.style.left = x + 'px'; t.style.top = y + 'px'; }
+function hideTip() { $('tip').style.display = 'none'; }
+
+function fmtDate(iso) { const d = new Date(iso); return isNaN(d) ? '—' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
+
+async function load(first) {
+  try {
+    const res = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    $('err').style.display = 'none';
+    $('dot').classList.remove('off');
+    const stamp = d.atualizadoEm;
+    if (stamp !== lastStamp) {
+      DATA = d; lastStamp = stamp;
+      if (first) { renderFilters(); renderChips(); }
+      renderAll();
+      if (!first) { document.querySelectorAll('.kpi').forEach(k => { k.classList.remove('flash'); void k.offsetWidth; k.classList.add('flash'); }); }
+    }
+    $('liveTxt').textContent = 'Planilha salva em ' + fmtDate(d.planilhaSalvaEm) + ' · atualiza sozinho';
+    $('foot').textContent = `Dados enviados em ${fmtDate(d.atualizadoEm)} · a página verifica novidades a cada minuto.`;
+  } catch (e) {
+    $('dot').classList.add('off');
+    $('liveTxt').textContent = 'Sem conexão com os dados';
+    if (!DATA) { $('err').textContent = 'Não foi possível carregar os dados (data.json). ' + e.message; $('err').style.display = 'block'; }
+  }
+}
+
+$('fResp').onchange = e => { state.resp = e.target.value; renderAll(); };
+$('fReg').onchange = e => { state.reg = e.target.value; renderAll(); };
+let qt; $('q').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; renderMatrix(); }, 150); };
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => DATA && renderChart(), 150); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(false); });
+
+load(true);
+setInterval(() => load(false), POLL_MS);
+</script>
+</body>
+</html>
