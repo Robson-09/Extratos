@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Controle de Extratos 2026 — Painel</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1757ac">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Extratos">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
   :root {
     color-scheme: light;
@@ -121,7 +129,10 @@
       <h1>Controle de Extratos 2026</h1>
       <div class="sub">Lucro Real, Lucro Presumido e Simples Nacional · % resolvido = (Recebido + S/M) ÷ (Recebido + S/M + Solicitado)</div>
     </div>
-    <div class="live" id="live"><span class="dot off" id="dot"></span><span id="liveTxt">Carregando…</span></div>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="live" id="live"><span class="dot off" id="dot"></span><span id="liveTxt">Carregando…</span></div>
+      <button class="chip" id="btnInstalar" hidden>⬇ Instalar app</button>
+    </div>
   </header>
 
   <div class="err" id="err"></div>
@@ -390,6 +401,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 
 load(true);
 setInterval(() => load(false), POLL_MS);
+
+// App instalável (PWA)
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('btnInstalar').hidden = false; });
+$('btnInstalar').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('btnInstalar').hidden = true; };
+addEventListener('appinstalled', () => { $('btnInstalar').hidden = true; });
 </script>
 </body>
 </html>
